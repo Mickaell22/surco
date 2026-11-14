@@ -1,0 +1,82 @@
+# APKs firmados al subir un tag vX.Y.Z (mismo resultado que el release manual):
+#   surco-arm64-v8a.apk, surco-armeabi-v7a.apk, surco-x86_64.apk + SHA256SUMS.txt
+# Los nombres NO cambian: lib/updater.dart busca 'surco-<abi>.apk' en el
+# ultimo release para actualizar la app desde dentro.
+#
+# Antes del tag: subir `version` en pubspec.yaml y `appVersion` en
+# lib/ui/settings_page.dart, y agregar la seccion "## [X.Y.Z]" al CHANGELOG.md
+# (de ahi salen las notas del release). El workflow falla si algo no coincide.
+#
+# Secrets del repo (Settings > Secrets and variables > Actions), cargados desde
+# el equipo que tiene la llave:
+#   SURCO_KEYSTORE_B64     base64 del keystore de release
+#   SURCO_STORE_PASSWORD   contraseña del keystore
+#   SURCO_KEY_ALIAS        alias de la llave
+#   SURCO_KEY_PASSWORD     contraseña de la llave
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: '3.41.9'
+  # SHA-256 del certificado con el que se firmaron los releases anteriores
+  # (CN=Mickaell, O=Surco). Publico, no es secreto. Un APK con otra firma no
+  # instala encima del anterior y rompe el updater: si no coincide, no se publica.
+  CERT_SHA256: 'ec572af39757b2f193634c54827c1c7f7059f4aa853a53d833d9b61836c1cc71'
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versiones coherentes y notas del CHANGELOG
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          grep -q "^version: $v+" pubspec.yaml || { echo "pubspec.yaml no esta en $v"; exit 1; }
+          grep -q "appVersion = '$v'" lib/ui/settings_page.dart || { echo "appVersion no esta en $v"; exit 1; }
+          awk -v h="## [$v]" 'index($0, h) == 1 {on=1; next} on && /^## \[/ {exit} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md" || { echo "falta la seccion [$v] en CHANGELOG.md"; exit 1; }
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - name: Llave de firma
+        env:
+          KEYSTORE_B64: ${{ secrets.SURCO_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.SURCO_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SURCO_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SURCO_KEY_PASSWORD }}
+        run: |
+          [ -n "$KEYSTORE_B64" ] || { echo "falta el secret SURCO_KEYSTORE_B64"; exit 1; }
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/release.jks" "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
+      - run: flutter pub get
+      - run: flutter test
+      - run: flutter build apk --release --split-per-abi
+      - name: Firmados con la llave de release
+        run: |
+          signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            f=build/app/outputs/flutter-apk/app-$abi-release.apk
+            "$signer" verify --print-certs "$f" | grep -q "SHA-256 digest: $CERT_SHA256" \
+              || { echo "$f no esta firmado con la llave de release"; exit 1; }
+            cp "$f" "surco-$abi.apk"
+          done
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum surco-*.apk > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --title "Surco ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md" \
+            surco-arm64-v8a.apk surco-armeabi-v7a.apk surco-x86_64.apk SHA256SUMS.txt
