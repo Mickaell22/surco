@@ -2,6 +2,15 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); las versiones siguen [SemVer](https://semver.org/lang/es/).
 
+## [1.6.0] - 2026-12-15
+
+### Agregado
+- Seleccionar varias canciones: mantén presionada una (o ⋮ → Seleccionar varias), marca las demás y bórralas juntas. Las que no bajó Surco piden una sola confirmación de Android para todas.
+- Abrir ubicación: ⋮ → Abrir ubicación abre la carpeta de la canción en el gestor de archivos.
+
+### Cambiado
+- Mantener presionada una canción ahora empieza la selección; el menú sigue en el botón ⋮.
+
 ## [1.5.0] - 2026-11-01
 
 ### Agregado
@@ -115,6 +124,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); l
 ### Agregado
 - Primera versión pública: biblioteca, letras sincronizadas, reproducción en segundo plano, cola, estadísticas locales, listas automáticas, seis temas y configuración.
 
+[1.6.0]: https://github.com/Mickaell22/surco/releases/tag/v1.6.0
 [1.5.0]: https://github.com/Mickaell22/surco/releases/tag/v1.5.0
 [1.4.1]: https://github.com/Mickaell22/surco/releases/tag/v1.4.1
 [1.4.0]: https://github.com/Mickaell22/surco/releases/tag/v1.4.0
