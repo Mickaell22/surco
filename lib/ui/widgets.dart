@@ -46,11 +46,19 @@ class SongTile extends StatelessWidget {
     required this.onTap,
     this.playing = false,
     this.onMore,
+    this.onLongPress,
     this.subtitle,
+    this.selected,
   });
   final Song song;
   final VoidCallback onTap;
   final VoidCallback? onMore;
+
+  /// Mantener presionado; por defecto abre el mismo menú que [onMore].
+  final VoidCallback? onLongPress;
+
+  /// En modo selección: true/false marca la casilla en lugar del menú ⋮.
+  final bool? selected;
   final bool playing;
   final String? subtitle;
 
@@ -59,51 +67,64 @@ class SongTile extends StatelessWidget {
     final l = Ledger.of(context);
     return InkWell(
       onTap: onTap,
-      onLongPress: onMore,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
-        child: Row(
-          children: [
-            Cover(song, size: 48),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    song.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: playing ? FontWeight.w700 : FontWeight.w500,
-                      color: playing ? l.accent : l.ink,
+      onLongPress: onLongPress ?? onMore,
+      child: Ink(
+        color: selected == true ? l.accentSoft : null,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
+          child: Row(
+            children: [
+              Cover(song, size: 48),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      song.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: playing ? FontWeight.w700 : FontWeight.w500,
+                        color: playing ? l.accent : l.ink,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle ?? song.artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13.5, color: l.inkSoft),
-                  ),
-                ],
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle ?? song.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13.5, color: l.inkSoft),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              fmtDur(song.durationMs > 0 ? song.duration : null),
-              style: TextStyle(fontSize: 12.5, color: l.muted, fontFeatures: tabular),
-            ),
-            if (onMore != null)
-              IconButton(
-                tooltip: 'Opciones',
-                onPressed: onMore,
-                icon: Icon(Icons.more_vert_rounded, color: l.muted, size: 20),
-              )
-            else
-              const SizedBox(width: 12),
-          ],
+              const SizedBox(width: 8),
+              Text(
+                fmtDur(song.durationMs > 0 ? song.duration : null),
+                style: TextStyle(fontSize: 12.5, color: l.muted, fontFeatures: tabular),
+              ),
+              if (selected case final on?)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Icon(
+                    on ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                    color: on ? l.accent : l.muted,
+                    size: 22,
+                    semanticLabel: on ? 'Seleccionada' : 'Sin seleccionar',
+                  ),
+                )
+              else if (onMore != null)
+                IconButton(
+                  tooltip: 'Opciones',
+                  onPressed: onMore,
+                  icon: Icon(Icons.more_vert_rounded, color: l.muted, size: 20),
+                )
+              else
+                const SizedBox(width: 12),
+            ],
+          ),
         ),
       ),
     );

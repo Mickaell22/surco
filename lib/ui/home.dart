@@ -34,12 +34,14 @@ class _HomeState extends State<Home> {
   void initState() {
     super.initState();
     _askPermission();
-    listenNative(onShared: (text) {
-      if (!mounted) return;
-      final url = findYoutubeUrl(text);
-      if (url == null) return;
-      Navigator.push(context, MaterialPageRoute(builder: (_) => DownloadPage(initialUrl: url)));
-    });
+    listenNative(
+      onShared: (text) {
+        if (!mounted) return;
+        final url = findYoutubeUrl(text);
+        if (url == null) return;
+        Navigator.push(context, MaterialPageRoute(builder: (_) => DownloadPage(initialUrl: url)));
+      },
+    );
     if (settings.updateCheckDue) {
       WidgetsBinding.instance.addPostFrameCallback((_) => checkForUpdate(context, quiet: true));
     }
@@ -227,7 +229,7 @@ class _HomeState extends State<Home> {
             .toList();
 }
 
-class _SongList extends StatelessWidget {
+class _SongList extends StatefulWidget {
   const _SongList(this.songs, {this.showShuffle = false, this.showSort = false, this.storageKey});
   final List<Song> songs;
   // Guarda la posición del scroll: TabBarView destruye la pestaña que no se ve.
@@ -235,7 +237,33 @@ class _SongList extends StatelessWidget {
   final bool showShuffle, showSort;
 
   @override
+  State<_SongList> createState() => _SongListState();
+}
+
+class _SongListState extends State<_SongList> {
+  /// Rutas elegidas en modo selección (vacío = modo normal). Se guardan rutas y
+  /// no índices: la lista se reordena o se reescanea mientras se elige.
+  final _selected = <String>{};
+
+  void _toggle(Song s) => setState(() => _selected.contains(s.path) ? _selected.remove(s.path) : _selected.add(s.path));
+
+  void _clear() => setState(_selected.clear);
+
+  void _toggleAll() => setState(() {
+    _selected.length == widget.songs.length
+        ? _selected.clear()
+        : _selected.addAll([for (final s in widget.songs) s.path]);
+  });
+
+  Future<void> _delete() async {
+    final songs = widget.songs.where((s) => _selected.contains(s.path)).toList();
+    final deleted = await confirmDelete(context, songs);
+    if (mounted) setState(() => _selected.removeAll(deleted));
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final songs = widget.songs;
     if (songs.isEmpty) {
       return const EmptyState(
         icon: Icons.search_off_rounded,
@@ -243,28 +271,99 @@ class _SongList extends StatelessWidget {
         body: 'Prueba con otra palabra.',
       );
     }
-    return ListenableBuilder(
-      listenable: player,
-      builder: (context, _) {
-        final current = player.current?.path;
-        return ListView.builder(
-          key: storageKey == null ? null : PageStorageKey(storageKey),
-          // itemExtent fijo: el scroll no mide cada fila (mas fluido, menos trabajo).
-          itemExtent: 64,
-          padding: const EdgeInsets.only(bottom: 8),
-          itemCount: songs.length + (showShuffle ? 1 : 0),
-          itemBuilder: (context, i) {
-            if (showShuffle && i == 0) return ShuffleRow(songs, showSort: showSort);
-            final s = songs[i - (showShuffle ? 1 : 0)];
-            return SongTile(
-              song: s,
-              playing: s.path == current,
-              onTap: () => player.playList(songs, songs.indexOf(s)),
-              onMore: () => showSongActions(context, s),
-            );
-          },
-        );
+    // Una canción borrada por otro lado deja de estar seleccionada.
+    _selected.retainAll({for (final s in songs) s.path});
+    final selecting = _selected.isNotEmpty;
+    final shuffle = widget.showShuffle && !selecting;
+    return PopScope(
+      // Atrás sale del modo selección antes que de la pantalla.
+      canPop: !selecting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _clear();
       },
+      child: Column(
+        children: [
+          if (selecting) _SelectionBar(this),
+          Expanded(
+            child: ListenableBuilder(
+              listenable: player,
+              builder: (context, _) {
+                final current = player.current?.path;
+                return ListView.builder(
+                  key: widget.storageKey == null ? null : PageStorageKey(widget.storageKey),
+                  // itemExtent fijo: el scroll no mide cada fila (mas fluido, menos trabajo).
+                  itemExtent: 64,
+                  padding: const EdgeInsets.only(bottom: 8),
+                  itemCount: songs.length + (shuffle ? 1 : 0),
+                  itemBuilder: (context, i) {
+                    if (shuffle && i == 0) return ShuffleRow(songs, showSort: widget.showSort);
+                    final s = songs[i - (shuffle ? 1 : 0)];
+                    if (selecting) {
+                      return SongTile(
+                        song: s,
+                        playing: s.path == current,
+                        selected: _selected.contains(s.path),
+                        onTap: () => _toggle(s),
+                        onLongPress: () => _toggle(s),
+                      );
+                    }
+                    return SongTile(
+                      song: s,
+                      playing: s.path == current,
+                      onTap: () => player.playList(songs, songs.indexOf(s)),
+                      onLongPress: () => _toggle(s),
+                      onMore: () => showSongActions(context, s, onSelect: () => _toggle(s)),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Barra del modo selección: cuántas, elegir todas y borrar.
+class _SelectionBar extends StatelessWidget {
+  const _SelectionBar(this.list);
+  final _SongListState list;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = Ledger.of(context);
+    final n = list._selected.length, all = n == list.widget.songs.length;
+    return Material(
+      color: l.accentSoft,
+      child: SizedBox(
+        height: 56,
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: 'Salir de la selección',
+              onPressed: list._clear,
+              icon: Icon(Icons.close_rounded, color: l.ink),
+            ),
+            Expanded(
+              child: Text(
+                n == 1 ? '1 seleccionada' : '$n seleccionadas',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: l.ink, fontFeatures: tabular),
+              ),
+            ),
+            IconButton(
+              tooltip: all ? 'Quitar todas' : 'Seleccionar todas',
+              onPressed: list._toggleAll,
+              icon: Icon(all ? Icons.deselect_rounded : Icons.select_all_rounded, color: l.ink),
+            ),
+            IconButton(
+              tooltip: 'Borrar del teléfono',
+              onPressed: list._delete,
+              icon: Icon(Icons.delete_outline_rounded, color: Theme.of(context).colorScheme.error),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

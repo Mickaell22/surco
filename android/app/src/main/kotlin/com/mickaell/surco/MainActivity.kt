@@ -30,7 +30,7 @@ import java.nio.ByteBuffer
 class MainActivity : AudioServiceActivity() {
     private lateinit var channel: MethodChannel
     private var pendingPick: MethodChannel.Result? = null
-    private var pendingDelete: Pair<File, MethodChannel.Result>? = null
+    private var pendingDelete: Pair<List<File>, MethodChannel.Result>? = null
     private val main = Handler(Looper.getMainLooper())
 
     /** Texto compartido con el que se abrió la app (un link de YouTube). */
@@ -160,7 +160,8 @@ class MainActivity : AudioServiceActivity() {
                     repeat(call.argument<Int>("steps") ?: 1) { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, 0) }
                     result.success(null)
                 }
-                "delete" -> deleteAudio(File(call.argument<String>("path")!!), result)
+                "delete" -> deleteAudio(call.argument<List<String>>("paths")!!.map(::File), result)
+                "openFolder" -> result.success(openFolder(File(call.argument<String>("path")!!)))
                 "pickFolder" -> {
                     pendingPick?.success(null)
                     pendingPick = result
@@ -180,9 +181,9 @@ class MainActivity : AudioServiceActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == DELETE_AUDIO) {
-            pendingDelete?.let { (file, result) ->
-                // Android ya lo borró si el usuario aceptó; confirmamos mirando el disco.
-                result.success(resultCode == RESULT_OK && !file.exists())
+            pendingDelete?.let { (files, result) ->
+                // Android ya los borró si el usuario aceptó; confirmamos mirando el disco.
+                result.success(files.filterNot { it.exists() }.map { it.path })
             }
             pendingDelete = null
             return
@@ -288,37 +289,59 @@ class MainActivity : AudioServiceActivity() {
     }
 
     /**
-     * Borra una cancion del telefono. Las que bajo Surco son suyas y se borran
-     * directo; las demas (copiadas por cable, de otra app) desde Android 11 solo
-     * se pueden borrar con la confirmacion del sistema (createDeleteRequest).
+     * Borra canciones del telefono y responde las rutas que ya no existen. Las
+     * que bajo Surco son suyas y se borran directo; las demas (copiadas por
+     * cable, de otra app) desde Android 11 solo se pueden borrar con la
+     * confirmacion del sistema (createDeleteRequest), una sola para todas.
      */
-    private fun deleteAudio(file: File, result: MethodChannel.Result) {
-        if (!file.exists() || file.delete()) {
-            MediaScannerConnection.scanFile(this, arrayOf(file.path), null, null)
-            result.success(true)
+    private fun deleteAudio(files: List<File>, result: MethodChannel.Result) {
+        val rest = files.filter { it.exists() && !it.delete() }
+        MediaScannerConnection.scanFile(this, files.map { it.path }.toTypedArray(), null, null)
+        val uris = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) emptyList() else rest.mapNotNull { mediaUri(it) }
+        if (uris.isEmpty()) {
+            result.success(files.filterNot { it.exists() }.map { it.path })
             return
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            result.success(false)
-            return
-        }
-        val uri = contentResolver.query(
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            arrayOf(MediaStore.Audio.Media._ID),
-            "${MediaStore.Audio.Media.DATA} = ?", arrayOf(file.path), null
-        )?.use { c ->
-            if (c.moveToFirst()) android.content.ContentUris.withAppendedId(
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, c.getLong(0)
-            ) else null
-        }
-        if (uri == null) {
-            result.success(false)
-            return
-        }
-        pendingDelete?.second?.success(false)
-        pendingDelete = file to result
-        val request = MediaStore.createDeleteRequest(contentResolver, listOf(uri))
+        pendingDelete?.second?.success(emptyList<String>())
+        pendingDelete = files to result
+        val request = MediaStore.createDeleteRequest(contentResolver, uris)
         startIntentSenderForResult(request.intentSender, DELETE_AUDIO, null, 0, 0, 0)
+    }
+
+    private fun mediaUri(file: File): Uri? = contentResolver.query(
+        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+        arrayOf(MediaStore.Audio.Media._ID),
+        "${MediaStore.Audio.Media.DATA} = ?", arrayOf(file.path), null
+    )?.use { c ->
+        if (c.moveToFirst()) android.content.ContentUris.withAppendedId(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, c.getLong(0)
+        ) else null
+    }
+
+    /**
+     * Abre la carpeta en el gestor de archivos de Android. No hay forma estandar
+     * de abrir una carpeta: se le pasa al gestor del sistema (DocumentsUI) la
+     * carpeta como documento de almacenamiento externo. Devuelve false si
+     * ninguna app la abre, y Surco muestra la ruta.
+     */
+    private fun openFolder(dir: File): Boolean {
+        val root = Environment.getExternalStorageDirectory().path
+        // /storage/emulated/0/Music/Surco -> primary:Music/Surco; en una SD, /storage/ABCD-1234/x -> ABCD-1234:x
+        val docId = when {
+            dir.path.startsWith(root) -> "primary:" + dir.path.removePrefix(root).trimStart('/')
+            dir.path.startsWith("/storage/") -> dir.path.removePrefix("/storage/").replaceFirst("/", ":")
+            else -> return false
+        }
+        val uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", docId)
+        return try {
+            startActivity(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            })
+            true
+        } catch (_: android.content.ActivityNotFoundException) {
+            false
+        }
     }
 
     /** Hijos de una carpeta (nombre -> tamano), leidos una sola vez. */

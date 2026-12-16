@@ -27,9 +27,13 @@ String _mime(String path) => switch (path.split('.').last.toLowerCase()) {
 Future<void> shareSong(Song s) =>
     _system('share', {'path': s.path, 'mime': _mime(s.path), 'title': '${s.title} · ${s.artist}'});
 
-/// Borra el archivo de la canción. Si no es de Surco, Android pide confirmar.
-/// Devuelve true si quedó borrado.
-Future<bool> deleteSongFile(String path) async => (await _system<bool>('delete', {'path': path})) ?? false;
+/// Borra los archivos de las canciones. Las que no son de Surco las borra
+/// Android tras una sola confirmación. Devuelve las rutas que quedaron borradas.
+Future<Set<String>> deleteSongFiles(List<String> paths) async =>
+    {...?await _system<List<Object?>>('delete', {'paths': paths})}.cast<String>();
+
+/// Abre la carpeta en el gestor de archivos. False si ninguna app la abre.
+Future<bool> openFolder(String path) async => (await _system<bool>('openFolder', {'path': path})) ?? false;
 
 /// Abre el selector de carpetas de Android (SD, USB, Drive...). Devuelve la
 /// carpeta elegida o null si se canceló.

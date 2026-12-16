@@ -7,7 +7,8 @@ import '../theme.dart';
 import 'home.dart';
 import 'widgets.dart';
 
-void showSongActions(BuildContext context, Song s) {
+/// [onSelect], si se da, agrega "Seleccionar" para elegir varias canciones.
+void showSongActions(BuildContext context, Song s, {VoidCallback? onSelect}) {
   // Si venía del buscador, que el teclado no vuelva a abrirse al cerrar el menú.
   FocusManager.instance.primaryFocus?.unfocus();
   final l = Ledger.of(context);
@@ -76,7 +77,9 @@ void showSongActions(BuildContext context, Song s) {
             }),
           ),
           _Action(Icons.share_outlined, 'Compartir', () => go(() => shareSong(s))),
-          _Action(Icons.delete_outline_rounded, 'Borrar del teléfono', () => go(() => confirmDelete(context, s))),
+          _Action(Icons.folder_open_outlined, 'Abrir ubicación', () => go(() => openLocation(context, s))),
+          if (onSelect != null) _Action(Icons.checklist_rounded, 'Seleccionar varias', () => go(onSelect)),
+          _Action(Icons.delete_outline_rounded, 'Borrar del teléfono', () => go(() => confirmDelete(context, [s]))),
           const SizedBox(height: 8),
         ],
       ),
@@ -101,13 +104,27 @@ class _Action extends StatelessWidget {
   }
 }
 
-/// Pide confirmación, borra el archivo y lo saca de la cola y la biblioteca.
-Future<void> confirmDelete(BuildContext context, Song s) async {
+/// Abre la carpeta de la canción en el gestor de archivos; si el teléfono no
+/// tiene uno que la abra, muestra la ruta.
+Future<void> openLocation(BuildContext context, Song s) async {
+  final dir = s.path.substring(0, s.path.lastIndexOf('/'));
+  if (await openFolder(dir) || !context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(persist: false, content: Text('Está en $dir')));
+}
+
+/// Pide confirmación, borra los archivos y los saca de la cola y la biblioteca.
+/// Devuelve las rutas que quedaron borradas.
+Future<Set<String>> confirmDelete(BuildContext context, List<Song> songs) async {
+  final one = songs.length == 1;
   final ok = await showDialog<bool>(
     context: context,
     builder: (d) => AlertDialog(
-      title: const Text('Borrar canción'),
-      content: Text('Se borra "${s.title}" de ${s.artist} del teléfono. No se puede deshacer.'),
+      title: Text(one ? 'Borrar canción' : 'Borrar ${songs.length} canciones'),
+      content: Text(
+        one
+            ? 'Se borra "${songs.first.title}" de ${songs.first.artist} del teléfono. No se puede deshacer.'
+            : 'Se borran ${songs.length} canciones del teléfono. No se puede deshacer.',
+      ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
         FilledButton(
@@ -118,14 +135,25 @@ Future<void> confirmDelete(BuildContext context, Song s) async {
       ],
     ),
   );
-  if (ok != true) return;
-  final deleted = await deleteSongFile(s.path);
-  if (deleted) {
-    await player.forget(s.path);
-    await library.scan();
+  if (ok != true) return {};
+  final deleted = await deleteSongFiles([for (final s in songs) s.path]);
+  for (final path in deleted) {
+    await player.forget(path);
   }
-  if (!context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(persist: false, content: Text(deleted ? 'Se borró "${s.title}".' : 'No se borró "${s.title}".')),
-  );
+  if (deleted.isNotEmpty) await library.scan();
+  if (context.mounted) {
+    final missed = songs.length - deleted.length;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        persist: false,
+        content: Text(switch ((one, missed)) {
+          (true, 0) => 'Se borró "${songs.first.title}".',
+          (true, _) => 'No se borró "${songs.first.title}".',
+          (false, 0) => 'Se borraron ${songs.length} canciones.',
+          _ => 'Se borraron ${deleted.length} de ${songs.length} canciones.',
+        }),
+      ),
+    );
+  }
+  return deleted;
 }
