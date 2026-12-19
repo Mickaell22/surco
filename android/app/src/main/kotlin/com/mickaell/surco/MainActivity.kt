@@ -334,12 +334,14 @@ class MainActivity : AudioServiceActivity() {
         }
         val uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", docId)
         return try {
-            startActivity(Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            })
+            // Sin FLAG_GRANT_READ_URI_PERMISSION: la carpeta es del proveedor de
+            // almacenamiento, no de Surco, y Android rechaza ceder un acceso que
+            // no se tiene (SecurityException). El gestor de archivos ya puede leerla.
+            startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR))
             true
         } catch (_: android.content.ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
             false
         }
     }

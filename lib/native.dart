@@ -32,8 +32,15 @@ Future<void> shareSong(Song s) =>
 Future<Set<String>> deleteSongFiles(List<String> paths) async =>
     {...?await _system<List<Object?>>('delete', {'paths': paths})}.cast<String>();
 
-/// Abre la carpeta en el gestor de archivos. False si ninguna app la abre.
-Future<bool> openFolder(String path) async => (await _system<bool>('openFolder', {'path': path})) ?? false;
+/// Abre la carpeta en el gestor de archivos. False si ninguna app la abre o
+/// Android lo rechaza: quien llama muestra la ruta en su lugar.
+Future<bool> openFolder(String path) async {
+  try {
+    return await _system<bool>('openFolder', {'path': path}) ?? false;
+  } on PlatformException {
+    return false;
+  }
+}
 
 /// Abre el selector de carpetas de Android (SD, USB, Drive...). Devuelve la
 /// carpeta elegida o null si se canceló.
