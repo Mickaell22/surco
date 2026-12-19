@@ -64,6 +64,7 @@ Reproductor de música local para Android en Flutter. Repo **público** `github.
 
 ## Trampas conocidas
 
+- **Abrir carpetas** (`openFolder` en `MainActivity.kt`): sin `FLAG_GRANT_READ_URI_PERMISSION`. La carpeta es del proveedor de almacenamiento, no de Surco, y el TECNO (Android 14) rechaza ceder ese acceso con `SecurityException`. En Waydroid (Android 13) no falla: que ande ahí no prueba que ande en el teléfono.
 - **Fechas**: nunca sumar/restar días con `Duration` para lógica de calendario: cruza el cambio de horario y corre la fecha un día (pasó dos veces: en un test y en el cálculo de Carnaval). Usar `DateTime(y, m, d ± n)`.
 - **Prioridad de paletas**: elección manual de hoy > cumpleaños > temporada (solo en la primera apertura del día, o siempre si la rotación es fija) > rotación > fija. Si se toca esto, actualizar `test/settings_test.dart`.
 - **SnackBar con acción** se queda fijo por defecto en esta versión de Flutter: usar `persist: false`.

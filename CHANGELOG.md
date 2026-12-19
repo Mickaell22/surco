@@ -2,6 +2,11 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); las versiones siguen [SemVer](https://semver.org/lang/es/).
 
+## [1.6.1] - 2026-12-19
+
+### Corregido
+- "Abrir ubicación" no hacía nada en algunos teléfonos (visto en Android 14). Ahora abre la carpeta, y si no se puede muestra la ruta.
+
 ## [1.6.0] - 2026-12-15
 
 ### Agregado
@@ -124,6 +129,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); l
 ### Agregado
 - Primera versión pública: biblioteca, letras sincronizadas, reproducción en segundo plano, cola, estadísticas locales, listas automáticas, seis temas y configuración.
 
+[1.6.1]: https://github.com/Mickaell22/surco/releases/tag/v1.6.1
 [1.6.0]: https://github.com/Mickaell22/surco/releases/tag/v1.6.0
 [1.5.0]: https://github.com/Mickaell22/surco/releases/tag/v1.5.0
 [1.4.1]: https://github.com/Mickaell22/surco/releases/tag/v1.4.1
